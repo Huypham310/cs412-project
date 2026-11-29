@@ -22,68 +22,59 @@
 
 \author{Doan Nhat Huy Pham \qquad Ky An Dang\\
 CS 412: Machine Learning\\
-{\tt\small Final project report, 1 December 2026}}
+{\tt\small Final project report, 1 December 2026}\\
+{\small\url{https://github.com/Huypham310/cs412-project}}}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Driver distraction is still a large share of fatal crashes, and an in-cabin monitor has to name the activity without confusing left and right hands or treating a different driver as a memorized face.
-This report compares a 3D SlowFast R50 network with a 2D multi-task Vision Transformer (ViT-DD) on the standard ten-class taxonomy, using a driver-held-out split of the State Farm Distracted Driver Detection set (SFDDD): 18 drivers for training and 8 for test.
-SlowFast is fine-tuned from a Kinetics-400 checkpoint.
-On 160 non-overlapping 32-frame clips from the held-out drivers it reaches 93.12\% top-1 accuracy and 93.13\% macro F1; a majority vote over each driver--class recording reaches 95.00\% top-1 (95\% bootstrap interval 90.00--98.75\% on 80 recordings).
-A single clip takes 26.57\,ms of GPU time (37.64 clips/s) and 0.29\,GB at batch size 1.
-The model confuses a right-hand phone call with hair and makeup, and it calls a very short radio or reach clip ``safe driving.''
-ViT-DD, attention-only fine-tuned from ImageNet on the same 18 drivers, reaches 66.91\% top-1 and 66.98\% macro F1 on the 6{,}180 held-out frames (95\% bootstrap interval 65.81--68.04\%).
-Those two accuracies are different units: a SlowFast decision is one 32-frame clip, and a ViT-DD decision is one still.
-On its own machine (an RTX 4060, not the SlowFast GPU) a ViT-DD frame takes 9.63\,ms.
-MTCNN finds a face on 51.25\% of test frames, and frames with no detected face are slightly more accurate (69.00\%) than frames with a face (64.92\%).
-The AUC Distracted Driver dataset was not on disk for either system and was not evaluated.
+Driver distraction remains a significant proportion of traffic accidents, so an in-cabin monitor has to name the activity, tell left from right, and work on a driver it did not see in training.
+We compare a 3D SlowFast R50 network, fine-tuned from Kinetics-400, with a 2D multi-task Vision Transformer (ViT-DD) on the ten-class State Farm Distracted Driver Detection dataset (SFDDD), using 18 drivers for training and 8 for testing.
+On 160 disjoint 32-frame snippets, SlowFast reaches 93.12\% top-1 and 93.13\% macro F1; a majority vote over each driver--class recording reaches 95.00\% top-1 (95\% bootstrap interval 90.00--98.75\% on 80 recordings).
+One clip takes 26.57\,ms of GPU time.
+SlowFast sometimes mixes up a right-hand phone call with hair and makeup, and labels very short radio or reach snippets as ``safe driving.''
+ViT-DD, attention-only fine-tuned from ImageNet, reaches 66.91\% top-1 and 66.98\% macro F1 on 6{,}180 held-out frames (95\% interval 65.81--68.04\%).
+The two accuracies use different units, a 32-frame snippet against a still frame, and the ViT-DD time of 9.63\,ms was measured on an RTX 4060 rather than the SlowFast GPU.
+MTCNN finds a face on 51.25\% of test frames, and frames without a face are more accurate (69.00\%) than frames with one (64.92\%).
+AUCDD was not on disk for either model and was not evaluated.
 \end{abstract}
 
 \section{Introduction}
 \label{sec:intro}
 
 \subsection{Problem}
-In 2023, distraction-affected crashes were 8\% of fatal crashes in the United States and killed 3{,}275 people \cite{nhtsa2025distracted}.
-The behaviors that show up in crash reports are exactly the ones a cabin camera can see: a phone at the ear, texting, drinking, the radio, a passenger conversation, or reaching away from the wheel.
-A driver monitor has to emit one of those labels fast enough to matter, and it has to do so for a person it did not see during training.
-A random split of frames fails that test.
-Consecutive frames of the same driver are near-duplicates, so a model can memorize a face and a shirt and look accurate while learning nothing about the action.
+Crashes caused by distraction represented 8\% of fatal crashes in the USA in 2023, which led to 3{,}275 deaths \cite{nhtsa2025distracted}.
+The behaviors listed in the crash reports match exactly with the actions that can be captured in the cabin camera video: holding a phone to the ear, texting, drinking, tuning the radio, communicating with a passenger, or reaching away from the steering wheel.
+A driver monitoring system should assign one of the labels to the person with enough speed to make an impact, and this should be done on people that were not met during the training stage.
+Randomly selected frames would not work because consecutive frames of the same driver are almost duplicates, and a model could memorize appearance features like a face and a shirt but not learn anything about the behavior.
 
-We treat the task as ten-way classification of a cabin view.
-The labels, used with these identities everywhere in the code and in this paper, are C0 safe driving, C1 texting with the right hand, C2 a phone call on the right, C3 texting with the left hand, C4 a phone call on the left, C5 operating the radio, C6 drinking, C7 reaching behind, C8 hair and makeup, and C9 talking to a passenger.
-An earlier draft of the project notes swapped C7 with C8 and attached a phone-at-the-ear example to C1.
-Those identities are wrong: C7 is reaching behind, C8 is hair and makeup, and a phone at the ear is C2 or C4.
-The rest of this report uses the list above.
+The task is formulated as a ten-class classification of the cabin view.
+The labels used in the codebase and this manuscript are as follows: C0 -- safe driving, C1 -- texting with the right hand, C2 -- phone call on the right, C3 -- texting with the left hand, C4 -- phone call on the left, C5 -- operating the radio, C6 -- drinking, C7 -- reaching behind, C8 -- hair and makeup, and C9 -- talking to a passenger.
 
 \subsection{Previous work}
-Frame-level convolutional networks were the first strong baselines on this taxonomy.
-Baheti \emph{et al.} trained a 2D CNN on distracted-driver stills and showed that appearance alone already separates many postures \cite{baheti2018distracted}.
-Abouelnaga \emph{et al.} collected the American University in Cairo Distracted Driver set (AUCDD) under a second camera and lighting mix and classified the same kind of posture in real time \cite{abouelnaga2018realtime}.
-Both lines of work score one image.
-They cannot tell a hand that is moving toward the radio from a hand that is already resting, except insofar as the still looks different.
+Before the introduction of ViT-DD, robust frame-level convolution networks were prevalent in this category.
+Specifically, Baheti \emph{et al.} trained a two-dimensional convolutional neural network on still images of the driver performing different distracting actions, showing that mere visual observation is enough to recognize several postures \cite{baheti2018distracted}.
+Abouelnaga \emph{et al.} gathered the American University in Cairo Distracted Driver dataset (AUCDD) using a secondary camera and lighting arrangement and classified the same posture category in real time \cite{abouelnaga2018realtime}.
+These architectures provide scores for a single image and do not differentiate between a hand moving to the radio and the one staying there unless it is noticeable through static image observations.
 
-Video models take the opposite bet.
-Tran \emph{et al.} applied 3D convolutions jointly in space and time \cite{tran2015c3d}.
-That is accurate and expensive, because every layer pays for a temporal kernel.
-SlowFast keeps two pathways instead of one symmetric 3D stack \cite{feichtenhofer2019slowfast}.
-The slow pathway sees few frames and many channels.
-The fast pathway sees many frames and few channels.
-Lateral connections carry motion into the slow stream.
-The network we fine-tune is the R50, 8$\times$8 Kinetics model from that line \cite{kay2017kinetics}.
+Video-based models use an entirely different approach, making use of temporal features.
+Specifically, Tran \emph{et al.} utilized three-dimensional convolutions working with space and time simultaneously \cite{tran2015c3d}.
+However, despite being very accurate, such a process requires much computing because of temporal kernels in each layer.
+The SlowFast architecture uses two parallel streams rather than one symmetric 3D convolution stack, where the slow stream receives few but channel-wise rich frames and the fast one gets many channel-wise poor frames, with a lateral connection transmitting motion information to the slow stream \cite{feichtenhofer2019slowfast}.
+In our study, we use the ResNet-50, 8$\times$8 Kinetics model, belonging to the SlowFast family of architectures \cite{feichtenhofer2019slowfast,kay2017kinetics}.
 
-ViT-DD takes the still-image side and replaces the CNN with a Vision Transformer \cite{ma2022vitdd}.
-A cabin frame and a tight face crop are tokenized together.
-Two task tokens predict distraction and facial emotion.
-The published training recipe freezes most of the backbone and updates attention, which is attractive on a few tens of thousands of cabin frames.
-Our repository implements that model, and Section~\ref{sec:pending} reports the held-out SFDDD run.
+In its turn, ViT-DD proposes yet another way of tackling the problem by relying on still images as well as substituting a CNN for a Vision Transformer \cite{ma2022vitdd}.
+As for tokenization, it is done separately in the cabin frame and the tight face crop.
+Furthermore, two task tokens are used to predict distraction and facial emotion respectively.
+Freezing most of the backbone and tuning the attention mechanism is beneficial for datasets of up to ten thousand cabin frames.
+The code of the ViT-DD implementation is provided in the repository, and its results are reported in Section~\ref{sec:pending}.
 
 \subsection{What this report contributes}
-We build 32-frame clips from SFDDD stills without pretending that filename integers are timestamps, hold out 8 of the 26 labeled drivers, fine-tune SlowFast, and publish the clip-level and recording-level scores, a confusion matrix, and the clips the model is most sure about and still wrong on.
-The 2D system uses that same driver cut and the same ban on horizontal flips.
-It scores every held-out still with a cabin image and a face crop, and it publishes its own confusion matrix.
-The comparison in Section~\ref{sec:pending} keeps the two units separate: 160 clips against 6{,}180 frames.
+Clips of 32 frames each are formed from SFDDD images where filename integers are not considered as timestamps, eight of the 26 drivers that have been labeled are left out, fine-tuning of SlowFast is conducted, and clip-level and recording-level scores, a confusion matrix, and clips where the model demonstrates maximum confidence yet fails are presented.
+In the two-dimensional model, the same subset of drivers and the same ban on horizontal flips are used.
+All held-out images with cabin images and face crops are tested in the two-dimensional model, which generates its own confusion matrix.
+The comparison in Section~\ref{sec:pending} keeps the distinction between two entities: 160 clips versus 6{,}180 frames.
 
 \section{Problem Description and Methodology}
 \label{sec:method}
@@ -122,120 +113,109 @@ C9 & Talking to a passenger \\
 \end{table}
 
 \subsection{Data and the driver split}
-SFDDD \cite{statefarm2016} distributes 22{,}424 labeled $640\times480$ RGB frames from 26 drivers, plus an unlabeled test pool that we ignore.
-The labeled file \texttt{driver\_imgs\_list.csv} has columns \texttt{subject}, \texttt{classname}, and \texttt{img}.
-Class counts on the labeled pool run from 1{,}911 (C8) to 2{,}489 (C0).
-Images of one driver and one class are one recording.
-There are $26\times10=260$ such recordings.
-The median recording has 82 frames.
-Four recordings are shorter than 32 frames, and two of those are shorter than 16.
+SFDDD \cite{statefarm2016} offers 22{,}424 annotated RGB frames with size $640\times480$ pixels collected from 26 drivers, in addition to a test pool, which is unlabeled and hence is not included in this study.
+The labeled source, \texttt{driver\_imgs\_list.csv}, includes three attributes: \texttt{subject}, \texttt{classname}, and \texttt{img}.
+In the labeled pool, class counts vary between 1{,}911 frames (C8) and 2{,}489 frames (C0).
+Each frame set in each combination of driver and class can be considered one recording; hence, the total number of recordings in the labeled pool is $26\times10=260$ recordings.
+The median recording consists of 82 frames, where four recordings have fewer than 32 frames and two of them have fewer than 16 frames.
+As including frames with the same driver on both splits may lead to data leakage, the 26 driver labels are sorted and cut only once: the first 18 drivers compose the training set, while the last eight drivers make up the test set.
+The test drivers are \texttt{p052}, \texttt{p056}, \texttt{p061}, \texttt{p064}, \texttt{p066}, \texttt{p072}, \texttt{p075}, and \texttt{p081}; the training drivers are \texttt{p002}, \texttt{p012}, \texttt{p014}, \texttt{p015}, \texttt{p016}, \texttt{p021}, \texttt{p022}, \texttt{p024}, \texttt{p026}, \texttt{p035}, \texttt{p039}, \texttt{p041}, \texttt{p042}, \texttt{p045}, \texttt{p047}, \texttt{p049}, \texttt{p050}, and \texttt{p051}.
+Each of the eight test drivers appears in none of the training clips.
+The cut is deterministic and independent of any random seed.
 
-A split that mixes frames of the same driver into both sides leaks identity.
-We sort the 26 driver ids and cut them once: the first 18 train, the last 8 test.
-The test drivers are \texttt{p052}, \texttt{p056}, \texttt{p061}, \texttt{p064}, \texttt{p066}, \texttt{p072}, \texttt{p075}, and \texttt{p081}.
-The training drivers are \texttt{p002}, \texttt{p012}, \texttt{p014}, \texttt{p015}, \texttt{p016}, \texttt{p021}, \texttt{p022}, \texttt{p024}, \texttt{p026}, \texttt{p035}, \texttt{p039}, \texttt{p041}, \texttt{p042}, \texttt{p045}, \texttt{p047}, \texttt{p049}, \texttt{p050}, and \texttt{p051}.
-No test driver appears in a training clip.
-The cut is deterministic; it does not depend on a seed.
-
-AUCDD \cite{abouelnaga2018realtime} uses the same ten activities under different cameras.
-It was not present under \texttt{data/aucdd} on the training machine, so this paper has no AUCDD accuracy, F1, or confusion matrix.
-The loader checks for that directory and stops with an explicit message rather than silently scoring an empty set.
+The same ten classes under different cameras make the dataset in AUCDD \cite{abouelnaga2018realtime}.
+It was not available in the \path{data/aucdd} directory on the training computer, so this study gives no results in terms of AUCDD accuracy, F1 score, and confusion matrix.
+The loader checks for the directory and exits after printing an error message.
 
 \subsection{SlowFast R50, 8$\times$8}
-SlowFast runs a slow pathway and a fast pathway on the same clip \cite{feichtenhofer2019slowfast}.
-We keep the Kinetics 8$\times$8 R50 configuration.
-The raw clip has $T=32$ frames.
-The fast pathway consumes all 32.
-The slow pathway keeps every $\alpha=4$-th frame, so it sees 8 frames.
-Channel capacity on the fast pathway is reduced by $\beta^{-1}=8$, which is why the fast pathway is cheap relative to its frame rate.
-Lateral connections fuse the fast stream into the slow stream.
-The classification head pools each pathway and applies dropout 0.5 and a linear layer.
+This SlowFast architecture consists of two branches for processing the same video clip \cite{feichtenhofer2019slowfast}.
+This model is implemented according to the Kinetics 8$\times$8 ResNet-50 (R50) architecture, in which the input clip consists of $T=32$ frames.
+The fast branch processes all 32 frames; the slow branch takes every $\alpha=4$-th frame, resulting in the selection of 8 frames.
+The fast branch has its channel capacity reduced by a factor of $\beta^{-1}=8$, because that pathway carries a lower computational load relative to its frame rate.
+Information from the fast pathway is transferred to the slow pathway using lateral connections.
+The classification head independently pools information along both pathways, then uses dropout with probability $p=0.5$ and applies a linear projection.
 
-The public checkpoint was trained for 400 Kinetics classes.
-Its projection has shape $2304\times400$.
-Our head has shape $2304\times10$.
-The loader skips those two tensors and leaves the 10-way layer at random initialization.
-Everything else is restored.
-The 400-way network measures 34.57\,M parameters in the earlier Kinetics dry-run.
-The 10-way network we actually train measures 33.67\,M, all of them trainable.
-The difference is the smaller matrix, not a frozen backbone.
-Batch-normalization layers stay in evaluation mode and their affine weights are not updated, so a batch of four clips does not overwrite the Kinetics running statistics.
+The public checkpoint was trained on 400 classes of the Kinetics dataset with a projection size of $2304\times400$.
+The current head has size $2304\times10$, and the data loader removes the two tensors that belong to the original projection, leaving only the randomly initialized linear layer corresponding to the 10-class classification.
+All the rest is restored.
+The 400-class network has 34.57 million parameters in the previous Kinetics dry-run.
+The 10-class network trained here consists of 33.67 million trainable parameters; the count is lower because the matrix is smaller, and the backbone is not frozen.
+Batch normalization layers work in evaluation mode, and their affine parameters are not updated, so a single batch of 4 clips does not update the Kinetics running statistics.
 
-Inputs are normalized with the PySlowFast constants, mean $0.45$ and standard deviation $0.225$ on each channel.
-At train time the short side is drawn from $\{256,\ldots,320\}$ and a $224\times224$ window is cropped, the same window for every frame in the clip.
-At test time the short side is 256 and the crop is the center $224\times224$.
-There is no horizontal flip.
+Inputs are standardized according to the PySlowFast constants, with per-channel mean $0.45$ and standard deviation $0.225$.
+During training, the short side is randomly chosen from the set $\{256,\ldots,320\}$, and then a $224\times224$ crop is applied uniformly across all frames in the clip.
+During testing, the short side equals 256, and the center $224\times224$ crop is used.
+No horizontal flip is applied.
 
 \subsection{From still frames to a 32-frame clip}
-SFDDD does not ship video files or timestamps.
-Sorting frames by the integer in \texttt{img\_*.jpg} does not recover time: inside a driver--class group the median gap between successive sorted ids is 785.
-We therefore treat each driver--class group as one recording and choose an order with a measurement that does not use the class label beyond the grouping the dataset already provides.
-On the 18 training drivers only, we compare three orders by the mean absolute difference of successive $16\times16$ grayscale thumbnails.
-Lower is more coherent.
+Neither video files nor timestamps are available from SFDDD.
+Sorting frames by the integer in the name (\texttt{img\_*.jpg}) does not restore temporal information, since inside a driver--class group the median gap between successive sorted ids is 785.
+Each driver--class group is thus considered one recording, and an ordering is chosen with a metric that does not use the class label beyond the grouping the dataset already provides.
+On the 18 training drivers, three orderings are compared by the mean absolute difference of successive $16\times16$ grayscale thumbnails.
+A lower value corresponds to a more coherent order.
 CSV row order scores 0.0194, a Fiedler-vector seriation of the same thumbnails scores 0.0319, and filename order scores 0.0441.
-CSV order wins, and that single choice is then applied to every recording, including the test drivers.
-The test images are not used to pick the method.
+CSV order is the one we keep, and that single choice is then used for every recording, training and test drivers included.
+The test images are not used to make that choice.
 
-Training clips are windows of 32 frames with stride 16, and the tail of a recording is covered by one extra window if the stride would skip it.
-That yields 931 training clips.
-Evaluation uses stride 32 and does not cover the tail, so test windows do not share frames.
-That yields 160 test clips from 80 recordings (8 drivers $\times$ 10 classes).
-A recording shorter than 32 frames becomes one clip whose frame index is a truncated linspace, so the network still receives 32 tensors.
+A training clip is a window of 32 frames with a stride of 16, and if that stride would leave the tail of a recording uncovered, one extra window covers it.
+This produces 931 training clips.
+Test windows use a stride of 32 and do not cover the tail, so the same frame is not used twice.
+This yields 160 test clips from 80 recordings (8 drivers $\times$ 10 classes).
+A recording shorter than 32 frames becomes one clip whose frame indices are a truncated linspace, so the network still receives 32 tensors.
 Those clips repeat frames.
-They are not motion, and Section~\ref{sec:errors} shows that the model treats two of them as safe driving.
+They do not contain motion, and Section~\ref{sec:errors} shows that the model treats two of them as safe driving.
 
 \subsection{Optimization}
-We minimize cross-entropy on the 10-way logits.
-SlowFast applies softmax only in evaluation, so the training target is the logit vector.
+We minimize cross-entropy over the 10-way logits.
+SlowFast uses softmax only at inference time, so the training target is the logit vector.
 The optimizer is AdamW.
-The backbone learning rate is $10^{-4}$ and the head learning rate is $10^{-3}$, with weight decay $10^{-4}$.
+The learning rates for the backbone and the head are $10^{-4}$ and $10^{-3}$, with weight decay $10^{-4}$.
 A cosine schedule multiplies both rates by $\tfrac12(1+\cos(\pi e/E))$ at epoch $e$ of $E=8$.
-Gradients are clipped to global norm 1, and the update is in automatic mixed precision on one GPU.
+Gradients are clipped to a global norm of 1, and training uses automatic mixed precision on one GPU.
 The seed is 412.
-The checkpoint we evaluate is the last epoch.
-We do not pick it by test accuracy.
-Training-batch top-1 in the curve of Figure~\ref{fig:curve} is computed with dropout still on, so it is a lower, noisier view of fit than a clean training-set pass.
+The checkpoint used for the test predictions is the last epoch.
+It is not selected by validation or test accuracy.
+The training-batch top-1 in Figure~\ref{fig:curve} is measured with dropout still on, so it is lower and noisier than a pass with dropout turned off.
 
 \subsection{ViT-DD: two images and two losses}
-ViT-DD reads a cabin image and a face crop \cite{ma2022vitdd}.
-The cabin image is resized to $224\times224$ and split into $14\times14$ patches of $16\times16$, giving 196 visual tokens.
-The face crop is $32\times32$ and contributes 4 tokens.
+ViT-DD processes a cabin image together with a face crop \cite{ma2022vitdd}.
+The cabin image is resized to $224\times224$ and split into $14\times14$ patches of size $16\times16$, giving 196 visual tokens.
+The face crop of size $32\times32$ provides 4 tokens.
 A distraction token and an emotion token are prepended, so the encoder sees 202 tokens.
-The encoder is a ViT-Base stack: 12 blocks, 12 heads, width 768.
-The distraction head reads the first token and predicts C0--C9.
-The emotion head reads the second token and predicts 8 classes: seven expressions plus a non-face / occlusion class whose id is 7.
+The encoder is a ViT-Base stack: 12 blocks, 12 attention heads, and a hidden width of 768.
+The distraction head predicts C0--C9 from the first token.
+The emotion head predicts eight classes from the second token: seven facial expressions plus the non-face / occlusion class, whose id is 7.
 
-The unit test in the repository defines the multi-task objective actually attached to those heads,
+The unit test in the repository defines the multi-task loss attached to those heads,
 \begin{equation}
 \mathcal{L} = \mathcal{L}_{\mathrm{CE}}(y^{\mathrm{dist}}, \hat{y}^{\mathrm{dist}}) + 0.5\,\mathcal{L}_{\mathrm{CE}}(y^{\mathrm{emo}}, \hat{y}^{\mathrm{emo}}).
 \label{eq:vitloss}
 \end{equation}
 Attention-only fine-tuning freezes every parameter and then unfreezes the attention projections, the two task tokens, and the two heads.
-On the synthetic dry-run this leaves 28.36\,M parameters trainable and 58.04\,M frozen, out of 86.41\,M.
-If the face detector returns nothing, the face tensor is all zeros and the emotion target is the non-face class.
-The forward pass is finite in that case; the tests check it.
-The detector itself tries MTCNN and falls back to a frontal and a profile Haar cascade.
-None of this 2D stack has been optimized on the 18 training drivers yet.
+A synthetic dry-run of that configuration uses 28.36 million trainable parameters and 58.04 million frozen parameters, 86.41 million in total.
+If the face detector returns nothing, the face tensor is set to zeros and the emotion target is the non-face class.
+The forward pass stays finite in that case, and the tests check it.
+The detector tries MTCNN and falls back to a frontal and a profile Haar cascade.
+The held-out fine-tune on the 18 training drivers is reported in Section~\ref{sec:pending}.
 
 \section{Experiments and Results}
 \label{sec:exp}
 
-\subsection{Setup}
-Training and measurement ran in WSL2 Ubuntu on an NVIDIA GeForce RTX 5070 Ti Laptop GPU (12\,GB) with PyTorch 2.11.0+cu128.
-The Kinetics weights are the Caffe2 file \texttt{SLOWFAST\_8x8\_R50.pkl}.
-Evaluation rebuilds the 160 test clips with the CSV order stored in the checkpoint, runs them at batch size 4 with center crops, then times 100 clips one at a time.
-Latency is GPU forward time only.
-JPEG decode is outside the timer.
-Throughput in clips per second is therefore a decision rate, not a 30\,fps video rate: each decision consumes a 32-frame window.
-Peak memory is \texttt{max\_memory\_allocated} after a reset.
+\subsection{How we ran the test}
+Training and evaluation were performed in WSL2 Ubuntu on an NVIDIA GeForce RTX 5070 Ti Laptop GPU (12\,GB) using PyTorch 2.11.0+cu128.
+The Kinetics weights used here are the Caffe2 file \texttt{SLOWFAST\_8x8\_R50.pkl}.
+Evaluation recreates the 160 test clips from the CSV order stored in the checkpoint, batches the clips by four with center crops, and times 100 clips one after another.
+Latency measures only the GPU forward time; JPEG decoding happens outside that measurement.
+Throughput, in clips per second, is a decision rate rather than a 30\,fps video rate, because each decision covers a 32-frame window.
+Peak memory is taken from \texttt{max\_memory\_allocated} after a reset.
 
-\subsection{Held-out SlowFast numbers}
-Table~\ref{tab:overall} is the test result.
-Clip top-1 counts each of the 160 windows once.
-Sequence top-1 takes a majority vote inside each of the 80 driver--class recordings, breaking ties by mean predicted probability and then by the smaller class id.
-The bootstrap draws 1{,}000 resamples of those 80 recordings with seed 412.
-The interval is wide because 80 recordings is a small test.
-A point estimate of 95\% should be read with that interval, not as a stable leaderboard number.
+\subsection{SlowFast on the held-out drivers}
+Table~\ref{tab:overall} gives the test results.
+Top-1 accuracy is calculated once for each of the 160 clips.
+Sequence top-1 is a majority vote inside each of the 80 driver--class recordings, with ties broken by the mean probability and then by the smaller class id.
+The bootstrap uses 1{,}000 resamples of those 80 recordings, with seed 412.
+The interval is fairly wide because the test set is small.
+The point estimate of 95\% should be read together with that interval, not as a stable leaderboard score.
 
 \begin{table}[t]
 \centering
@@ -262,18 +242,17 @@ Peak VRAM, batch 4 & 0.75\,GB \\
 \end{tabular}
 \end{table}
 
-The partial FLOP count needs a warning.
-fvcore skipped four operator families on this graph, so 50.58 is not the full multiply--add cost of the 224-crop forward pass.
-The older Kinetics dry-run reported 66.07 GFLOPs per 256-crop view under a different counting setup and a 30-view test.
-Those two figures are not a before/after of the same measurement, and neither is a 2D-versus-3D speed claim by itself.
+One clarification on the partial FLOP count: fvcore skips four operator families in this graph, so 50.58 GFLOPs is not the full multiply--add cost of the 224-crop forward pass.
+The earlier Kinetics dry-run reported 66.07 GFLOPs per 256-crop view, with a different counter and a 30-view test.
+Those two numbers are not a before-and-after of the same measurement, and they are not a 2D-versus-3D speed comparison.
 
 Figure~\ref{fig:curve} is the training curve.
-Loss falls from 1.904 to 0.071 over eight epochs.
-Dropout-on batch top-1 rises from 31.5\% to 98.8\%, with a small dip at epoch 6 (97.7\%).
-The last-epoch test clip accuracy is 93.12\%.
-The model fits the training drivers tightly and still transfers to the eight held-out drivers, with a gap of a few points rather than a collapse.
-That gap is the right size for a driver shift.
-It is not evidence that more epochs would be free: the training loss is already small, and several batches at the end of training have loss numerically at zero.
+The loss falls from 1.904 to 0.071 over eight epochs.
+With dropout on, batch top-1 rises from 31.5\% to 98.8\%, then dips to 97.7\% at epoch 6.
+The last epoch reaches 93.12\% test clip accuracy.
+The model transfers to the held-out drivers and keeps a small gap rather than failing to generalize.
+That gap comes from the change of driver, not from too little training.
+The training loss is already very small, and some batches at the end have loss numerically at zero, so there is no reason to keep training.
 
 \begin{figure}[t]
 \centering
@@ -282,13 +261,13 @@ It is not evidence that more epochs would be free: the training loss is already 
 \label{fig:curve}
 \end{figure}
 
-\subsection{Per-class scores}
-Table~\ref{tab:perclass} breaks the 160 clips by class.
-Support is not uniform because stride-32 windows depend on recording length: C0 has 18 test clips and C7--C9 have 15.
-Texting on either hand (C1, C3), a left-hand phone call (C4), and drinking (C6) are perfect on this split.
-Safe driving is precise only at 85\% because other classes spill into C0.
-Hair and makeup is the weak precision class (76.5\%) because right-hand phone calls land on it.
-A right-hand phone call is the weak recall class (76.5\%).
+\subsection{SlowFast scores by class}
+Table~\ref{tab:perclass} shows how the 160 clips are split across classes.
+Support is uneven because a stride-32 window depends on the recording length: C0 has 18 test clips, and C7--C9 have 15 each.
+Texting with either hand (C1, C3), a left-hand phone call (C4), and drinking (C6) are perfect on this split.
+Safe driving reaches a precision of only 85\%, because other classes fall into C0.
+Hair and makeup is the weakest precision class (76.5\%), because right-hand phone calls are labeled there.
+A right-hand phone call is the weakest recall class (76.5\%).
 
 \begin{table}[t]
 \centering
@@ -313,11 +292,11 @@ C9 Talking to passenger & 15 & 88.2 & 100 & 93.8 \\
 \end{tabular}
 \end{table}
 
-\subsection{Where the 3D model is wrong}
+\subsection{Where SlowFast goes wrong}
 \label{sec:errors}
 Figure~\ref{fig:cm} is the clip confusion matrix.
 Eleven clips are wrong.
-The off-diagonal mass is not spread evenly, which is the useful part of a small test.
+The off-diagonal counts are not spread evenly, and that unevenness is the useful part of this small test.
 
 \begin{figure}[t]
 \centering
@@ -326,54 +305,57 @@ The off-diagonal mass is not spread evenly, which is the useful part of a small 
 \label{fig:cm}
 \end{figure}
 
-The largest single confusion is C2$\rightarrow$C8: 4 of 17 right-hand phone-call clips are labeled hair and makeup (23.5\% of C2).
-One C8 clip goes the other way, to C2, and one C8 clip goes to C7 (reaching behind).
-A hand near the right side of the head is the shared appearance.
-The fast pathway is supposed to separate a hand that brings a phone up from a hand that touches hair.
-On these drivers it often does not.
-The errors are confident.
-Driver \texttt{p061}, clip \texttt{sfddd\_p061\_c2\_0000}, is a phone call scored as hair and makeup with predicted probability 1.000.
-Driver \texttt{p081} produces the same swap on two later windows of a 96-frame recording (\texttt{sfddd\_p081\_c2\_0032} at 0.997 and \texttt{sfddd\_p081\_c2\_0064} at 0.994).
-Because those windows do not overlap and the vote is still wrong, the sequence metric does not erase this failure.
-Driver \texttt{p056}, clip \texttt{sfddd\_p056\_c8\_0032}, is the reverse high-confidence mistake: hair and makeup scored as reaching behind at probability 1.000.
+The largest single confusion is C2$\rightarrow$C8: 4 of 17 right-hand phone-call clips are classified as hair and makeup (23.5\% of C2).
+One C8 clip is sent to C2, and one is sent to C7 (reaching behind).
+The shared appearance is a hand held near the right side of the head.
+The fast pathway is supposed to tell a hand lifting a phone from a hand touching hair.
+On these drivers it usually does not.
+The mistakes are made with high confidence.
+For driver \texttt{p061}, clip \texttt{sfddd\_p061\_c2\_0000} is a phone call scored as hair and makeup with probability 1.000.
+Driver \texttt{p081} repeats that mistake on two windows of a 96-frame recording (\texttt{sfddd\_p081\_c2\_0032} at 0.997 and \texttt{sfddd\_p081\_c2\_0064} at 0.994).
+The windows do not overlap, and the majority vote is still wrong.
+Driver \texttt{p056}, clip \texttt{sfddd\_p056\_c8\_0032}, is the reverse confident error: hair and makeup is scored as reaching behind with probability 1.000.
 
-The second pattern is ``looks like hands on the wheel.''
-Two of 16 radio clips are called safe driving, and one reaching-behind clip is called safe driving.
-Both of the safe-driving mistakes that come from \texttt{p072} are degenerate clips.
-That driver's C7 recording has 2 frames and the C5 recording has 6.
-The loader repeats frames up to length 32.
-The network then assigns probability 1.000 to C0 on \texttt{sfddd\_p072\_c7\_0000} and \texttt{sfddd\_p072\_c5\_0000}.
-A 3D model with a repeated still is a 2D model, and the constant image looks like a neutral driving posture.
-This is a property of the clip builder, not a mystery of the backbone.
-One further radio clip, \texttt{sfddd\_p052\_c5\_0000}, is called talking to a passenger at probability 0.889.
-One safe-driving window, \texttt{sfddd\_p081\_c0\_0064}, is called talking to a passenger at 0.999.
-C0 and C9 share a forward-facing driver. The passenger is not always visible, so the residual is gaze and mouth motion. One window of a 100-frame safe-driving recording is enough for the model to take the passenger class.
+A second pattern looks like hands on the wheel.
+Two radio clips are called safe driving, and one reaching-behind clip is called safe driving.
+The two safe-driving mistakes from \texttt{p072} are degenerate clips.
+That driver's C7 recording has 2 frames, and the C5 recording has 6.
+The loader repeats frames until the clip has length 32, so the network assigns probability 1.000 to C0 on \texttt{sfddd\_p072\_c7\_0000} and \texttt{sfddd\_p072\_c5\_0000}.
+A 3D model built from a repeated still becomes a 2D model, and the constant image looks like a neutral driving pose.
+That comes from the clip builder, not from the backbone.
+One more radio clip, \texttt{sfddd\_p052\_c5\_0000}, is called talking to a passenger with probability 0.889.
+One safe-driving window, \texttt{sfddd\_p081\_c0\_0064}, is called talking to a passenger with probability 0.999.
+C0 and C9 both show a driver looking forward.
+The passenger is not always visible, so the remaining cue is gaze and mouth motion.
+One window from a 100-frame safe-driving recording is enough for the model to choose the passenger class.
 
-What did \emph{not} fail is also part of the error analysis.
-Left/right texting never swaps.
+The cases that succeed belong in the error analysis as well.
+Left and right texting stay apart.
 C1 and C3 are perfect, and C4 (left-hand call) is perfect, while C2 (right-hand call) is not.
-The no-flip rule is doing the job it was added for: the model can keep the two hands apart when the object is a phone held low to type.
-The remaining C2/C8 errors are about the hand at the head, which is a harder spatial distinction than left versus right.
+The no-flip rule does what it was added for: the model can keep the two hands apart when the phone is held low for typing.
+The remaining C2/C8 confusions are a hand near the head, and that is harder to separate than left from right.
 
-The Kinetics dry-run errors (a slap called beatboxing, a chest-waxing clip called back-waxing) came from a 400-way action set and 50 videos.
+The Kinetics dry-run errors, a slap called beatboxing and a chest-waxing clip called back-waxing, come from a 400-way action set and 50 videos.
 They are not examples of this driver model.
 The driver failures above replace them.
 
-\subsection{Held-out ViT-DD}
+\subsection{ViT-DD on the same drivers}
 \label{sec:pending}
-ViT-DD was fine-tuned from \texttt{vit\_base\_patch16\_224} with the attention-only recipe: 28.36\,M parameters train, 58.04\,M stay frozen, out of 86.41\,M.
-The checkpoint is \texttt{checkpoints/vit\_dd\_sfddd/last.pt}, seed 412, horizontal flip off, face detector MTCNN.
-Evaluation scores all 6{,}180 frames of the eight test drivers at batch size 32.
-This run was measured on an RTX 4060 Laptop GPU.
-The SlowFast numbers above were measured on an RTX 5070 Ti.
-Latency and memory in Table~\ref{tab:compare} are therefore two machines, and the accuracy rows are two units.
-A SlowFast number is the fraction of 32-frame clips.
-A ViT-DD number is the fraction of stills.
-A clip that is right can hide several wrong frames, and a frame model never sees the repeated-frame bug in the short \texttt{p072} recordings.
+ViT-DD was fine-tuned from \texttt{vit\_base\_patch16\_224} with the attention-only recipe: 28.36 million parameters train and 58.04 million stay frozen, out of 86.41 million.
+The checkpoint is \path{checkpoints/vit_dd_sfddd/last.pt}, the seed is 412, horizontal flip is off, and the face detector is MTCNN.
+The fine-tune follows \path{src/train_vit_dd.py}: AdamW on the attention parameters, learning rate $10^{-4}$, weight decay $10^{-4}$, batch size 32, and 10 epochs.
+The first epoch is a linear warmup and the remaining steps use cosine decay.
+The emotion-loss weight is 0.5, and the checkpoint above is the last epoch.
+Evaluation uses all 6{,}180 frames of the eight test drivers, in batches of 32.
+This ViT-DD run was measured on an RTX 4060 Laptop GPU, and the SlowFast numbers come from an RTX 5070 Ti.
+Latency and memory in Table~\ref{tab:compare} are therefore two machines, and the accuracy columns are two units.
+A SlowFast score is the fraction of 32-frame clips.
+A ViT-DD score is the fraction of still frames.
+A correct clip can hide several wrong frames, and a frame model does not see the repeated-frame problem in the short \texttt{p072} recordings.
 
 \begin{table*}[t]
 \centering
-\caption{Held-out SFDDD comparison. Accuracy rows use different units. Latency rows use different GPUs. SlowFast GFLOPs omit the operators listed in Table~\ref{tab:overall}.}
+\caption{Held-out SFDDD comparison. Accuracy rows use different units. Latency rows were measured on different GPUs. SlowFast GFLOPs omit the operators listed in Table~\ref{tab:overall}.}
 \label{tab:compare}
 \small
 \begin{tabular}{lcc}
@@ -395,20 +377,21 @@ Peak VRAM, batch 1 & 0.29\,GB & 0.34\,GB \\
 \end{tabular}
 \end{table*}
 
-On this split the clip model is the more accurate of the two systems we trained, and the frame model is the cheaper decision.
-That is the observation the numbers support.
-It is not a claim that every 3D network beats every 2D network, and it is not a claim about AUCDD.
+On this split the clip model is more accurate, and the frame model is the cheaper decision.
+The numbers support that reading.
+They do not say that every 3D network beats every 2D network, and they say nothing about AUCDD.
 
 Table~\ref{tab:vitclass} is the frame-level breakdown.
+AUCDD is not in this table.
 No class is perfect.
-C5 (radio) is the strongest F1 at 82.1\%, with precision 99.3\% and recall 70.0\%.
-C1 recalls 99.8\% of right-hand texting and only reaches precision 64.0\%, because safe driving and drinking spill into it (159 and 102 frames).
-C8 is the sink class: precision 36.1\%, recall 82.9\%, F1 50.3\%.
-C9 is the weakest F1 (41.6\%) and C0 is next (47.6\%), with safe-driving recall only 39.2\%.
+C5 (radio) has the highest F1, 82.1\%, with precision 99.3\% and recall 70.0\%.
+C1 recalls 99.8\% of right-hand texting, but precision is only 64.0\% because safe driving and drinking spill into it (159 and 102 frames).
+C8 is the sink class: precision 36.1\%, recall 82.9\%, and F1 50.3\%.
+C9 has the lowest F1, 41.6\%, and C0 is next at 47.6\%, with safe-driving recall of 39.2\%.
 
 \begin{table}[t]
 \centering
-\caption{Per-class frame metrics for ViT-DD on the same eight held-out drivers.}
+\caption{Per-class frame metrics for ViT-DD on the same eight held-out drivers. AUCDD is not included.}
 \label{tab:vitclass}
 \small
 \begin{tabular}{lrrrr}
@@ -431,13 +414,13 @@ C9 Talking to passenger & 609 & 63.2 & 31.0 & 41.6 \\
 
 Figure~\ref{fig:vitcm} is the frame confusion matrix.
 The largest off-diagonal cells are phone calls scored as hair and makeup: 223 of 621 left-hand calls (35.9\% of C4) and 202 of 651 right-hand calls (31.0\% of C2).
-That is the same hand-at-the-head confusion SlowFast makes on C2, now on both hands and on hundreds of frames.
-Safe driving goes to right-hand texting (159) and to hair and makeup (141).
+That is the same mistake SlowFast makes on C2, now on both hands and on hundreds of frames.
+Safe driving goes to right-hand texting (159 frames) and to hair and makeup (141).
 Passenger conversation splits three ways: 124 frames to hair and makeup, 121 to reaching behind, and 109 to safe driving.
-Radio goes to left-hand texting (131).
+Radio goes to left-hand texting (131 frames).
 Drinking goes to right-hand texting (102).
-Hair and makeup itself goes to reaching behind (85).
-Several of the most confident mistakes are probability 1.000 on driver \texttt{p066} and \texttt{p072}, including safe-driving frames called hair and makeup when a face was detected, and a left-hand call called hair and makeup when it was not.
+Hair and makeup goes to reaching behind 85 times.
+Several of the most confident mistakes, probability 1.000, are on drivers \texttt{p066} and \texttt{p072}: safe-driving frames called hair and makeup when a face was detected, and a left-hand call called hair and makeup when no face was detected.
 
 \begin{figure}[t]
 \centering
@@ -446,25 +429,24 @@ Several of the most confident mistakes are probability 1.000 on driver \texttt{p
 \label{fig:vitcm}
 \end{figure}
 
-The face crop does not explain the gap by itself, and it does not close it.
-MTCNN returns a box on 3{,}167 of 6{,}180 frames (51.25\%).
-Accuracy on those frames is 64.92\%.
-Accuracy on the 3{,}013 frames that fall back to a blank 32$\times$32 face and emotion class 7 is 69.00\%.
-The classes where a face is rare are exactly the hand-at-head classes: 23.0\% of C2 frames and 22.7\% of C8 frames have a detected face, and 30.9\% of C7.
-C9 is the opposite case.
-A face is found on 86.9\% of passenger-conversation frames, and C9 is still the worst class.
-A detected face is not a passenger label, and a missing face is not what sinks C9.
-The emotion term in \eqref{eq:vitloss} is trained as a second head.
-On this test it does not show up as a gain for the frames where the detector fires.
+The face crop does not explain the gap, and it does not close it.
+MTCNN returns a box on 3{,}167 of 6{,}180 frames (51.25\%), with accuracy 64.92\% on those frames.
+On the other 3{,}013 frames, which fall back to a blank $32\times32$ face and emotion class 7, accuracy is 69.00\%.
+The classes the detector misses most often are the ones with a hand near the head: a face is found on 23.0\% of C2 frames, 22.7\% of C8 frames, and 30.9\% of C7 frames.
+C9 is different.
+A face is found on 86.9\% of passenger-conversation frames, and C9 is still the hardest class.
+Finding a face is not the same as naming a passenger, and a missing face is not what makes C9 weak.
+The emotion term in \eqref{eq:vitloss} is learned as a second head.
+On this test it does not help the frames where the detector fires.
 
-Table~\ref{tab:f1gap} puts the two F1 columns on one line per class.
-The supports differ, so this is a comparison of class-wise scores and not of matched examples.
+Table~\ref{tab:f1gap} puts both F1 scores on one row per class.
+SlowFast F1 is over clips and ViT-DD F1 is over frames, and the supports differ, so the table compares classes rather than matched examples.
 The smallest gaps are C5 (radio, 89.7 versus 82.1) and C2 (right-hand call, 83.9 versus 74.7).
-The phone-at-the-ear mistake is shared.
-The large gaps are the forward-facing classes and hair and makeup: C9 is 93.8 versus 41.6, C0 is 89.5 versus 47.6, C8 is 81.2 versus 50.3, and C4 is 100 versus 63.3.
+Both models share the phone-at-the-ear mistake.
+The larger gaps are the forward-facing classes and hair and makeup: C9 is 93.8 versus 41.6, C0 is 89.5 versus 47.6, C8 is 81.2 versus 50.3, and C4 is 100 versus 63.3.
 SlowFast's perfect left-hand call score is a clip score on 16 windows.
-ViT-DD's 46.9\% recall on C4 is 621 frames, 223 of which are called hair and makeup.
-A temporal window is most helpful where a single cabin still looks like a normal driving posture, and least helpful where both models already see a hand beside the head.
+ViT-DD recalls 46.9\% of C4, which is 621 frames, and 223 of those frames are called hair and makeup.
+A temporal window helps most when a single cabin frame looks like ordinary driving, and it helps least when both models already see a hand near the head.
 
 \begin{table}[t]
 \centering
@@ -492,10 +474,10 @@ C9 Talking to passenger & 93.8 & 41.6 \\
 Table~\ref{tab:face} is the MTCNN hit rate inside each true class.
 Hair and makeup and the right-hand call are detected least often, at 22.7\% and 23.0\%.
 Reaching behind is next, at 30.9\%.
-Passenger conversation is detected most often, at 86.9\%, and it remains the worst ViT-DD class.
-Radio, which is ViT-DD's best class, is detected 73.0\% of the time.
+Passenger conversation is detected most often, at 86.9\%, and it is still the hardest ViT-DD class.
+Radio, ViT-DD's best class, is detected on 73.0\% of its frames.
 Detection rate and F1 do not move together.
-The blank-face fallback is doing a large share of the 66.91\%, because it covers almost half the test and it is the more accurate half.
+The blank-face fallback is a large part of the 66.91\%, because it covers nearly half of the test frames and those frames are the more accurate half.
 
 \begin{table}[t]
 \centering
@@ -525,52 +507,51 @@ All test frames & 51.25\% \\
 \section{Conclusions and Future Work}
 \label{sec:conc}
 
-\subsection{Contributions}
-We put a Kinetics-initialized SlowFast R50 on a driver-held-out, ten-class cabin task and measured it without using the test drivers to choose either the frame order or the epoch.
-The held-out clip accuracy is 93.12\% and the recording vote is 95.00\%, with the uncertainty of an 80-recording test written down.
-The error list is concrete: right-hand phone calls scored as hair and makeup, and two repeated-frame clips from recordings of length 2 and 6 scored as safe driving.
-On the same drivers, attention-only ViT-DD reaches 66.91\% frame top-1 and 66.98\% macro F1.
-Its characteristic error is larger and two-sided: both phone-call classes fall into hair and makeup, and safe driving and passenger conversation are the weak classes.
-A detected face is present on about half the test frames, and those frames are the less accurate half.
+\subsection{What we found}
+We fine-tuned SlowFast from a Kinetics checkpoint on the ten cabin classes, and we did not use the test drivers to choose the frame order or the epoch.
+On the held-out drivers the clip accuracy is 93.12\% and the recording vote is 95.00\%.
+The interval around that vote is wide, because the test has only 80 recordings.
+The clear mistakes are a right-hand phone call called hair and makeup, and two very short clips, of 2 frames and 6 frames, called safe driving.
+On the same drivers, ViT-DD reaches 66.91\% top-1 and 66.98\% macro F1 on still frames.
+Its mistakes spread further: both phone-call classes fall into hair and makeup, and safe driving and talking to a passenger are the weak classes.
+A face is found on about half of the test frames, and those frames are the less accurate half.
 
 \subsection{Lessons learned}
-Filename order is not time.
-On this dataset the median gap between sorted image ids inside one recording is hundreds of frames, and filename order was the \emph{least} coherent of the three orders we scored.
-The CSV row order was the most coherent on training drivers.
-That choice is a preprocessing result, and it should be stated whenever the clips are described.
-Otherwise a 3D accuracy is easy to over-read as proof of temporal modeling.
+The number in a filename is not a timestamp.
+Inside one recording, the median gap between sorted image ids is hundreds of frames, and filename order was the least coherent of the three orders we tried.
+CSV order was the most coherent on the training drivers, and we used that same choice on the test drivers.
+A 3D accuracy is easy to read as proof that the model saw motion, so the order should be stated together with the clips.
 
-A 32-frame tensor is not a video if the source recording is six frames long.
-Repeating frames lets the kernel run and also creates a failure mode that looks like a semantic mistake (radio called safe driving) but is an input bug.
-Those clips should be dropped or reported separately in any follow-up number.
+A stack of 32 tensors is not a video when the recording only has six frames.
+Repeating frames lets the network run, and it also creates a mistake that looks like a wrong activity, such as radio called safe driving, but comes from the input.
+Those clips should be left out of the headline number, or listed on their own.
 
-Horizontal flip is not a free augmentation when the label set contains left and right.
-The perfect C1/C3 scores are consistent with keeping that augmentation off.
-We did not run the ablation that turns it on, so this is a design constraint we respected, not a measured delta.
+Flipping an image left to right is not a harmless augmentation when the labels include a left hand and a right hand.
+C1 and C3 stayed perfect with that flip turned off.
+We did not train the version that turns it on, so this is a choice we kept, not a measured difference.
 
-Test accuracy was not used to stop training or to pick the order.
-The order was chosen from thumbnail differences on the training drivers.
-The checkpoint is the last of eight epochs decided before the test pass.
-The bootstrap interval is the check on how hard we should lean on 95\%.
+The test set was not used to stop training or to pick the frame order.
+The order came from thumbnail differences on the training drivers, and the checkpoint is the last of eight epochs chosen before the test pass.
+The bootstrap interval is there so that 95\% is not treated as a stable leaderboard score.
 
-Finally, a FLOP number from a counter that skips operators is a lower bound.
-We print 50.58 because that is what the tool returned, and we print the skip list so it is not compared naively with the 66.07 dry-run figure or with ViT-DD's 36.07 GFLOPs per frame.
+The 50.58 GFLOPs figure is a lower bound, because the counter skipped some operators.
+It should not be placed next to the 66.07 dry-run number, or next to ViT-DD's 36.07 GFLOPs per frame, as if the three counts were the same measurement.
 
-A shared driver list is not a shared test unit.
-The 26-point gap between 93.12\% and 66.91\% mixes a temporal window, a coarser voting unit, and a different GPU.
-The part that does transfer across units is the error: a hand at the head looks like hair and makeup to both models.
-The part that does not transfer is C0 and C9.
-SlowFast's clip F1 on those two classes is 89.5 and 93.8.
-ViT-DD's frame F1 is 47.6 and 41.6.
+Sharing a driver list does not mean the two scores are the same kind of test.
+The gap between 93.12\% and 66.91\% mixes a 32-frame window, a coarser vote, and two GPUs.
+What shows up in both models is the mistake: a hand near the head looks like hair and makeup.
+What does not carry over is C0 and C9.
+SlowFast clip F1 on those two classes is 89.5 and 93.8.
+ViT-DD frame F1 is 47.6 and 41.6.
 
 \subsection{Future work}
-AUCDD is the missing second dataset.
-Neither machine had \texttt{data/aucdd}, so every number in this paper is SFDDD only.
-On the 3D side, recordings shorter than 32 frames should leave the headline accuracy.
-On the 2D side, the face branch needs an ablation: blank-face frames are already more accurate than detected-face frames, and C2/C8 are where the detector fails most often.
-A latency table with both models on one GPU, decode either inside the timer for both or outside for both, would make the speed column comparable.
-A full operator-level FLOP count would replace the partial 50.58.
-Multi-crop testing, which the Kinetics dry-run used, is a different accuracy and a different cost; if we add it, it needs its own row.
+AUCDD is still missing.
+Neither machine had \path{data/aucdd}, so every number in this paper is SFDDD only.
+Recordings shorter than 32 frames should come out of the SlowFast headline accuracy.
+For ViT-DD, the face branch needs a direct run with the face removed, because frames with a blank face are already more accurate, and C2 and C8 are where the detector fails most often.
+Timing both models on one GPU, with JPEG decoding either inside the timer for both or outside for both, would make the speed column fair.
+A full FLOP count would replace the partial 50.58.
+Multi-crop testing, which the Kinetics dry-run used, changes both the accuracy and the cost, so it would need its own row.
 
 \section{Team Member Contributions}
 \label{sec:team}

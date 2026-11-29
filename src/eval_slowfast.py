@@ -251,7 +251,7 @@ def save_confusion_figure(matrix: np.ndarray, path: Path) -> None:
     fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04, label="Recall within the true class")
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, dpi=200)
+    fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.25)
     plt.close(fig)
 
 
