@@ -97,19 +97,42 @@ def precompute_sfddd_face_boxes(
     cache_path: Path,
     backend: str,
     strict_sfddd: bool,
-) -> Dict[str, Optional[List[int]]]:
-    """Run face detection once across SFDDD images and cache boxes as JSON."""
+    chunk_size: int = 64,
+) -> Dict[str, Optional[List[float]]]:
+    """Run batched face detection once across SFDDD images and cache boxes as JSON."""
+    from concurrent.futures import ThreadPoolExecutor
+
     records, _ = load_sfddd_records(data_root, split="all", strict_sfddd=strict_sfddd)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     extractor = FaceCropExtractor(backend=backend, device=device)
-    boxes: Dict[str, Optional[List[int]]] = {}
-    for rec in records:
-        with Image.open(rec.path) as img:
-            rgb = img.convert("RGB")
-        box = extractor.detect_box(rgb)
-        boxes[rec.rel_path] = list(box) if box is not None else None
+    boxes: Dict[str, Optional[List[float]]] = {}
+
+    def _load_rgb(path: str) -> Image.Image:
+        with Image.open(path) as img:
+            return img.convert("RGB")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for start in range(0, len(records), chunk_size):
+            chunk = records[start : start + chunk_size]
+            imgs = list(pool.map(_load_rgb, [r.path for r in chunk]))
+            # Group by image size in case resolutions vary
+            by_size: Dict[tuple, List[int]] = {}
+            for idx, im in enumerate(imgs):
+                by_size.setdefault(im.size, []).append(idx)
+            chunk_boxes: List[Optional[List[float]]] = [None] * len(chunk)
+            for indices in by_size.values():
+                sub_imgs = [imgs[i] for i in indices]
+                sub_boxes = extractor.detect_boxes_batch(sub_imgs)
+                for i, b in zip(indices, sub_boxes):
+                    chunk_boxes[i] = b
+            for rec, box in zip(chunk, chunk_boxes):
+                boxes[rec.rel_path] = box
+            done = min(start + chunk_size, len(records))
+            if done % 2048 == 0 or done == len(records):
+                print(f"Face precompute progress: {done}/{len(records)}", flush=True)
+
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps(boxes, indent=2) + "\n", encoding="utf-8")
+    cache_path.write_text(json.dumps(boxes) + "\n", encoding="utf-8")
     detected = sum(1 for v in boxes.values() if v is not None)
     print(f"Cached face boxes for {len(boxes)} images ({detected} detected) -> {cache_path}")
     return boxes
@@ -194,6 +217,8 @@ def main() -> None:
         cache_target = args.face_box_cache or (args.data_root / "face_boxes.json")
         precompute_sfddd_face_boxes(args.data_root, cache_target, args.face_backend, strict_sfddd)
         args.face_box_cache = cache_target
+    elif args.face_box_cache is None and (args.data_root / "face_boxes.json").is_file():
+        args.face_box_cache = args.data_root / "face_boxes.json"
 
     bundle = build_sfddd_dataloaders(
         data_root=args.data_root,

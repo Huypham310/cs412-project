@@ -522,7 +522,10 @@ def main() -> None:
         test_drivers = ["aucdd_test"]
 
     face_backend = args.face_backend or spec.get("face_backend", "auto")
-    cached_boxes = load_face_box_cache(args.face_box_cache)
+    cache_path = args.face_box_cache
+    if cache_path is None and args.eval_dataset == "sfddd" and (args.data_root / "face_boxes.json").is_file():
+        cache_path = args.data_root / "face_boxes.json"
+    cached_boxes = load_face_box_cache(cache_path)
     extractor = FaceCropExtractor(backend=face_backend, cached_boxes=cached_boxes)
     dataset = ViTDDDataset(records, train=False, face_extractor=extractor)
     loader = DataLoader(

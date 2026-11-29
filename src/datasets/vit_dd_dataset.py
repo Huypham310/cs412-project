@@ -292,12 +292,14 @@ class FaceCropExtractor:
         cached_boxes: Optional[Mapping[str, Optional[Sequence[float]]]] = None,
         margin_ratio: float = 0.2,
         min_box_size: int = 12,
+        min_prob: float = 0.85,
         device: str = "cpu",
     ):
         self.backend = backend
         self.cached_boxes = dict(cached_boxes) if cached_boxes is not None else None
         self.margin_ratio = margin_ratio
         self.min_box_size = min_box_size
+        self.min_prob = min_prob
         self.device = device
         self._mtcnn = None
         self._haar_cascades = None
@@ -337,6 +339,53 @@ class FaceCropExtractor:
     def active_backend(self) -> str:
         return self._resolved_backend
 
+    def _pick_mtcnn_raw_box(
+        self,
+        boxes: Optional[Sequence],
+        probs: Optional[Sequence],
+        image_size: Tuple[int, int],
+    ) -> Optional[List[float]]:
+        if boxes is None or len(boxes) == 0:
+            return None
+        best_idx = -1
+        best_score = -1.0
+        for idx, box in enumerate(boxes):
+            if box is None:
+                continue
+            prob = 1.0 if probs is None or idx >= len(probs) or probs[idx] is None else float(probs[idx])
+            if prob < self.min_prob:
+                continue
+            if self._expand_and_clip(box, image_size) is None:
+                continue
+            if prob > best_score:
+                best_score = prob
+                best_idx = idx
+        if best_idx < 0:
+            return None
+        return [float(v) for v in boxes[best_idx]]
+
+    def detect_boxes_batch(
+        self,
+        images: Sequence[Image.Image],
+    ) -> List[Optional[List[float]]]:
+        """Detect raw unexpanded [x1, y1, x2, y2] boxes for a batch of same-sized RGB images."""
+        if not images:
+            return []
+        if self._resolved_backend == "mtcnn" and self._mtcnn is not None:
+            try:
+                batch_boxes, batch_probs = self._mtcnn.detect(list(images))
+                results: List[Optional[List[float]]] = []
+                for img, boxes, probs in zip(images, batch_boxes, batch_probs):
+                    results.append(self._pick_mtcnn_raw_box(boxes, probs, img.size))
+                return results
+            except RuntimeError:
+                pass
+        out: List[Optional[List[float]]] = []
+        for img in images:
+            box = self.detect_box(img)
+            out.append([float(v) for v in box] if box is not None else None)
+        return out
+
     def detect_box(
         self,
         image: Image.Image,
@@ -351,11 +400,10 @@ class FaceCropExtractor:
 
         if self._resolved_backend == "mtcnn" and self._mtcnn is not None:
             boxes, probs = self._mtcnn.detect(image)
-            if boxes is None or len(boxes) == 0:
+            raw = self._pick_mtcnn_raw_box(boxes, probs, image.size)
+            if raw is None:
                 return None
-            # Choose highest-confidence / largest valid detection
-            best_idx = int(np.argmax(probs)) if probs is not None else 0
-            return self._expand_and_clip(boxes[best_idx], image.size)
+            return self._expand_and_clip(raw, image.size)
 
         if self._resolved_backend == "haar" and self._haar_cascades is not None:
             cv2, frontal, profile = self._haar_cascades
