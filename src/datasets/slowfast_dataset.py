@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, NamedTuple, Sequence
@@ -197,14 +198,17 @@ def find_driver_csv(root: Path) -> Path:
 
 
 def index_images(root: Path) -> dict[str, Path]:
-    """Map filename -> path. Prefer a path that contains a ``train`` folder."""
+    """Map filename -> path. Skip unlabeled ``test`` folders. Prefer ``train`` paths."""
     index: dict[str, Path] = {}
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
-            continue
-        current = index.get(path.name)
-        if current is None or _prefer_train_path(path, current):
-            index[path.name] = path
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name.lower() != "test"]
+        for name in filenames:
+            if Path(name).suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+                continue
+            path = Path(dirpath) / name
+            current = index.get(name)
+            if current is None or _prefer_train_path(path, current):
+                index[name] = path
     return index
 
 
@@ -293,12 +297,18 @@ def load_thumbnails(records: Sequence[FrameRec], size: int = 16) -> dict[str, np
     unique_paths = sorted({record.path for record in records})
     key = hashlib.sha1("\n".join(unique_paths).encode("utf-8")).hexdigest()
     cache_path = _thumbnail_cache_path(records, size)
+    print(f"thumbnail cache {cache_path} exists={cache_path.is_file()}", flush=True)
     if cache_path.is_file():
         blob = np.load(cache_path, allow_pickle=False)
         cached_key = blob["key"].item() if hasattr(blob["key"], "item") else str(blob["key"])
+        print(f"thumbnail cache key match {str(cached_key) == key}", flush=True)
         if str(cached_key) == key and int(blob["size"]) == size:
-            paths = [str(p) for p in blob["paths"].tolist()]
-            return {path: blob["data"][i] for i, path in enumerate(paths)}
+            # Read each array once. Indexing the NpzFile inside a loop reloads it.
+            data = np.array(blob["data"], copy=True)
+            paths = [str(item) for item in np.array(blob["paths"]).tolist()]
+            blob.close()
+            print(f"thumbnail cache hit {len(paths)}", flush=True)
+            return {paths[i]: data[i] for i in range(len(paths))}
 
     thumbs: dict[str, np.ndarray] = {}
     for path in unique_paths:

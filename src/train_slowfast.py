@@ -45,7 +45,7 @@ def parse_args():
     parser.add_argument("--checkpoint", type=Path, default=None, help="Kinetics-400 .pkl")
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--num-workers", type=int, default=4)
+    parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--num-frames", type=int, default=32)
     parser.add_argument("--train-stride", type=int, default=16)
     parser.add_argument("--eval-stride", type=int, default=32)
@@ -55,6 +55,7 @@ def parse_args():
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=412)
     parser.add_argument("--output", type=Path, default=REPO / "checkpoints" / "slowfast_sfddd" / "last.pt")
+    parser.add_argument("--resume", action="store_true", help="Continue from --output if it exists")
     parser.add_argument("--allow-random-init", action="store_true")
     parser.add_argument(
         "--overfit-steps",
@@ -160,6 +161,13 @@ def main():
     args = parse_args()
     if not ALLOW_FLIP_GUARD():
         raise AssertionError("horizontal flip must stay disabled")
+    # Spawn, not fork, so DataLoader workers do not inherit a CUDA context.
+    import torch.multiprocessing as mp
+
+    try:
+        mp.set_start_method("spawn", force=True)
+    except RuntimeError:
+        pass
     set_seed(args.seed)
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is required for SlowFast fine-tuning in this script")
@@ -180,6 +188,8 @@ def main():
     )
     print(f"train drivers {prepared['train_drivers']}")
     print(f"test drivers {prepared['test_drivers']}")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    dump_prepare_summary(prepared, args.output.with_suffix(".prepare.json"))
 
     cfg = load_cfg(num_classes=10, num_gpus=1)
     cfg.DATA.NUM_FRAMES = args.num_frames
@@ -230,7 +240,16 @@ def main():
     )
     scaler = torch.amp.GradScaler("cuda")
     history = []
-    for epoch in range(args.epochs):
+    start_epoch = 0
+    if args.resume and args.output.is_file():
+        saved = torch.load(args.output, map_location="cpu", weights_only=False)
+        model.load_state_dict(saved["model"])
+        optimizer.load_state_dict(saved["optimizer"])
+        scaler.load_state_dict(saved["scaler"])
+        history = list(saved["spec"]["history"])
+        start_epoch = len(history)
+        print(f"resumed {args.output} at epoch {start_epoch}", flush=True)
+    for epoch in range(start_epoch, args.epochs):
         train_ds.set_epoch(epoch)
         model.train()
         freeze_batchnorm(model)
@@ -274,8 +293,38 @@ def main():
             f"batch-top1 {row['train_batch_top1_with_dropout']:.3f}",
             flush=True,
         )
+        # Persist every epoch so a crashed run can continue with --resume.
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "model": model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "scaler": scaler.state_dict(),
+                "spec": _spec(args, prepared, checkpoint, history),
+            },
+            args.output,
+        )
 
-    spec = {
+    spec = _spec(args, prepared, checkpoint, history)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "scaler": scaler.state_dict(),
+            "spec": spec,
+        },
+        args.output,
+    )
+    dump_prepare_summary(prepared, args.output.with_suffix(".prepare.json"))
+    (args.output.parent / "train_history.json").write_text(
+        json.dumps(history, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"wrote {args.output}")
+
+
+def _spec(args, prepared, checkpoint, history) -> dict:
+    return {
         "order_method": prepared["order_method"],
         "order_diagnostic": prepared["order_diagnostic"],
         "train_drivers": prepared["train_drivers"],
@@ -296,13 +345,6 @@ def main():
         "horizontal_flip": False,
         "history": history,
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model": model.state_dict(), "spec": spec}, args.output)
-    dump_prepare_summary(prepared, args.output.with_suffix(".prepare.json"))
-    (args.output.parent / "train_history.json").write_text(
-        json.dumps(history, indent=2) + "\n", encoding="utf-8"
-    )
-    print(f"wrote {args.output}")
 
 
 def ALLOW_FLIP_GUARD() -> bool:
