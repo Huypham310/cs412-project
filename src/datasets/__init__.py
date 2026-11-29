@@ -1,4 +1,9 @@
-"""Dataset loaders for CS-412 driver distraction benchmarks."""
+"""Dataset loaders for CS-412 driver distraction benchmarks.
+
+ViT-DD symbols are re-exported here. SlowFast stays in
+``slowfast_dataset`` so the shared names (``CLASS_NAMES``, ``split_drivers``)
+are not imported from both modules at once.
+"""
 
 from .vit_dd_dataset import (
     ALLOW_HORIZONTAL_FLIP,

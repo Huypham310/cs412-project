@@ -228,3 +228,15 @@ checkpoints/
 *.pt
 *.pyth
 
+# LaTeX build products
+final_report/**/*.aux
+final_report/**/*.bbl
+final_report/**/*.blg
+final_report/**/*.log
+final_report/**/*.out
+final_report/**/*.toc
+final_report/**/*.synctex.gz
+final_report/**/*.fdb_latexmk
+final_report/**/*.fls
+final_report/**/*.nav
+final_report/**/*.snm
