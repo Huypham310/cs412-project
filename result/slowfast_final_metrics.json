@@ -1,0 +1,733 @@
+{
+  "task": "sfddd_slowfast_r50_8x8",
+  "finetuned_checkpoint": "/mnt/d/Downloads/cs412-project/checkpoints/slowfast_sfddd/last.pt",
+  "kinetics_checkpoint": "/mnt/c/Users/huyph/CS courses/CS 412/SlowFast/SLOWFAST_8x8_R50.pkl",
+  "n_images": 22424,
+  "n_groups": 260,
+  "n_short_groups": 4,
+  "train_drivers": [
+    "p002",
+    "p012",
+    "p014",
+    "p015",
+    "p016",
+    "p021",
+    "p022",
+    "p024",
+    "p026",
+    "p035",
+    "p039",
+    "p041",
+    "p042",
+    "p045",
+    "p047",
+    "p049",
+    "p050",
+    "p051"
+  ],
+  "test_drivers": [
+    "p052",
+    "p056",
+    "p061",
+    "p064",
+    "p066",
+    "p072",
+    "p075",
+    "p081"
+  ],
+  "order_method": "csv",
+  "order_diagnostic": {
+    "seriation": 0.03188471937235667,
+    "frame_id": 0.044145071492523294,
+    "csv": 0.019389633111043747
+  },
+  "num_frames": 32,
+  "train_stride": 16,
+  "eval_stride": 32,
+  "crop_size": 224,
+  "epochs": 8,
+  "batch_size": 4,
+  "lr": 0.0001,
+  "head_lr_mult": 10.0,
+  "seed": 412,
+  "history": [
+    {
+      "epoch": 0,
+      "train_loss": 1.9039882934951373,
+      "train_batch_top1_with_dropout": 0.3147153598281418,
+      "backbone_lr": 0.0001,
+      "head_lr": 0.001,
+      "n_clips": 931
+    },
+    {
+      "epoch": 1,
+      "train_loss": 1.1075447311205489,
+      "train_batch_top1_with_dropout": 0.6949516648764769,
+      "backbone_lr": 9.619397662556435e-05,
+      "head_lr": 0.0009619397662556434,
+      "n_clips": 931
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.6829982301986564,
+      "train_batch_top1_with_dropout": 0.8764769065520945,
+      "backbone_lr": 8.535533905932738e-05,
+      "head_lr": 0.0008535533905932737,
+      "n_clips": 931
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.44207583347016566,
+      "train_batch_top1_with_dropout": 0.9237379162191193,
+      "backbone_lr": 6.91341716182545e-05,
+      "head_lr": 0.000691341716182545,
+      "n_clips": 931
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.2339033760394497,
+      "train_batch_top1_with_dropout": 0.9538131041890441,
+      "backbone_lr": 5e-05,
+      "head_lr": 0.0005,
+      "n_clips": 931
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.12239831820466465,
+      "train_batch_top1_with_dropout": 0.9828141783029001,
+      "backbone_lr": 3.086582838174551e-05,
+      "head_lr": 0.0003086582838174551,
+      "n_clips": 931
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.12254461245941815,
+      "train_batch_top1_with_dropout": 0.9774436090225563,
+      "backbone_lr": 1.4644660940672627e-05,
+      "head_lr": 0.00014644660940672628,
+      "n_clips": 931
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.07076227037530196,
+      "train_batch_top1_with_dropout": 0.9881847475832438,
+      "backbone_lr": 3.8060233744356633e-06,
+      "head_lr": 3.806023374435663e-05,
+      "n_clips": 931
+    }
+  ],
+  "gpu": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+  "software": "torch 2.11.0+cu128",
+  "aucdd_status": "AUCDD directory /mnt/d/Downloads/cs412-project/data/aucdd is not present.",
+  "horizontal_flip": false,
+  "clip_level": {
+    "n": 160,
+    "top1": 0.93125,
+    "macro_f1": 0.9313331576995882,
+    "per_class": [
+      {
+        "class_id": 0,
+        "class_code": "C0",
+        "class_name": "Safe Driving",
+        "support": 18,
+        "precision": 0.85,
+        "recall": 0.9444444444444444,
+        "f1": 0.8947368421052632
+      },
+      {
+        "class_id": 1,
+        "class_code": "C1",
+        "class_name": "Texting Right",
+        "support": 16,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 2,
+        "class_code": "C2",
+        "class_name": "Phone Call Right",
+        "support": 17,
+        "precision": 0.9285714285714286,
+        "recall": 0.7647058823529411,
+        "f1": 0.8387096774193549
+      },
+      {
+        "class_id": 3,
+        "class_code": "C3",
+        "class_name": "Texting Left",
+        "support": 16,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 4,
+        "class_code": "C4",
+        "class_name": "Phone Call Left",
+        "support": 16,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 5,
+        "class_code": "C5",
+        "class_name": "Operating Radio",
+        "support": 16,
+        "precision": 1.0,
+        "recall": 0.8125,
+        "f1": 0.896551724137931
+      },
+      {
+        "class_id": 6,
+        "class_code": "C6",
+        "class_name": "Drinking",
+        "support": 16,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 7,
+        "class_code": "C7",
+        "class_name": "Reaching Behind",
+        "support": 15,
+        "precision": 0.9333333333333333,
+        "recall": 0.9333333333333333,
+        "f1": 0.9333333333333333
+      },
+      {
+        "class_id": 8,
+        "class_code": "C8",
+        "class_name": "Hair and Makeup",
+        "support": 15,
+        "precision": 0.7647058823529411,
+        "recall": 0.8666666666666667,
+        "f1": 0.8125
+      },
+      {
+        "class_id": 9,
+        "class_code": "C9",
+        "class_name": "Talking to Passenger",
+        "support": 15,
+        "precision": 0.8823529411764706,
+        "recall": 1.0,
+        "f1": 0.9375
+      }
+    ],
+    "confusion_matrix": [
+      [
+        17,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        13,
+        0,
+        0,
+        0,
+        0,
+        0,
+        4,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        2,
+        0,
+        0,
+        0,
+        0,
+        13,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        14,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        13,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        15
+      ]
+    ]
+  },
+  "sequence_level": {
+    "n": 80,
+    "top1": 0.95,
+    "macro_f1": 0.9505555555555556,
+    "per_class": [
+      {
+        "class_id": 0,
+        "class_code": "C0",
+        "class_name": "Safe Driving",
+        "support": 8,
+        "precision": 0.8,
+        "recall": 1.0,
+        "f1": 0.888888888888889
+      },
+      {
+        "class_id": 1,
+        "class_code": "C1",
+        "class_name": "Texting Right",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 2,
+        "class_code": "C2",
+        "class_name": "Phone Call Right",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333333333333333
+      },
+      {
+        "class_id": 3,
+        "class_code": "C3",
+        "class_name": "Texting Left",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 4,
+        "class_code": "C4",
+        "class_name": "Phone Call Left",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 5,
+        "class_code": "C5",
+        "class_name": "Operating Radio",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333333333333333
+      },
+      {
+        "class_id": 6,
+        "class_code": "C6",
+        "class_name": "Drinking",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      {
+        "class_id": 7,
+        "class_code": "C7",
+        "class_name": "Reaching Behind",
+        "support": 8,
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1": 0.875
+      },
+      {
+        "class_id": 8,
+        "class_code": "C8",
+        "class_name": "Hair and Makeup",
+        "support": 8,
+        "precision": 0.875,
+        "recall": 0.875,
+        "f1": 0.875
+      },
+      {
+        "class_id": 9,
+        "class_code": "C9",
+        "class_name": "Talking to Passenger",
+        "support": 8,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    ],
+    "confusion_matrix": [
+      [
+        8,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        8,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        7,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        0,
+        0,
+        7,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        7,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        7,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        8
+      ]
+    ],
+    "bootstrap": {
+      "n": 80,
+      "draws": 1000,
+      "mean": 0.94965,
+      "ci95_low": 0.9,
+      "ci95_high": 0.9875
+    }
+  },
+  "complexity": {
+    "params": 33667538,
+    "params_m": 33.667538,
+    "trainable_params": 33667538,
+    "trainable_params_m": 33.667538,
+    "gflops_per_view": 50.580843008
+  },
+  "latency": {
+    "n_clips": 100,
+    "batch_size": 1,
+    "median_ms": 26.57094383239746,
+    "mean_ms": 26.60180383682251,
+    "p90_ms": 28.165997314453126,
+    "clips_per_s": 37.63509517417739,
+    "peak_vram_gb": 0.28940534591674805
+  },
+  "accuracy_peak_vram_gb": 0.7528462409973145,
+  "top_confusions": [
+    {
+      "count": 4,
+      "support": 17,
+      "true_id": 2,
+      "true_name": "Phone Call Right",
+      "pred_id": 8,
+      "pred_name": "Hair and Makeup"
+    },
+    {
+      "count": 2,
+      "support": 16,
+      "true_id": 5,
+      "true_name": "Operating Radio",
+      "pred_id": 0,
+      "pred_name": "Safe Driving"
+    },
+    {
+      "count": 1,
+      "support": 18,
+      "true_id": 0,
+      "true_name": "Safe Driving",
+      "pred_id": 9,
+      "pred_name": "Talking to Passenger"
+    },
+    {
+      "count": 1,
+      "support": 16,
+      "true_id": 5,
+      "true_name": "Operating Radio",
+      "pred_id": 9,
+      "pred_name": "Talking to Passenger"
+    },
+    {
+      "count": 1,
+      "support": 15,
+      "true_id": 7,
+      "true_name": "Reaching Behind",
+      "pred_id": 0,
+      "pred_name": "Safe Driving"
+    },
+    {
+      "count": 1,
+      "support": 15,
+      "true_id": 8,
+      "true_name": "Hair and Makeup",
+      "pred_id": 2,
+      "pred_name": "Phone Call Right"
+    },
+    {
+      "count": 1,
+      "support": 15,
+      "true_id": 8,
+      "true_name": "Hair and Makeup",
+      "pred_id": 7,
+      "pred_name": "Reaching Behind"
+    }
+  ],
+  "failure_examples": [
+    {
+      "clip_id": "sfddd_p056_c8_0032",
+      "driver": "p056",
+      "true_id": 8,
+      "true_name": "Hair and Makeup",
+      "pred_id": 7,
+      "pred_name": "Reaching Behind",
+      "prob_pred": 1.0,
+      "group_size": 83,
+      "n_source_frames": 32
+    },
+    {
+      "clip_id": "sfddd_p072_c7_0000",
+      "driver": "p072",
+      "true_id": 7,
+      "true_name": "Reaching Behind",
+      "pred_id": 0,
+      "pred_name": "Safe Driving",
+      "prob_pred": 0.9999744892120361,
+      "group_size": 2,
+      "n_source_frames": 2
+    },
+    {
+      "clip_id": "sfddd_p072_c5_0000",
+      "driver": "p072",
+      "true_id": 5,
+      "true_name": "Operating Radio",
+      "pred_id": 0,
+      "pred_name": "Safe Driving",
+      "prob_pred": 0.9999643564224243,
+      "group_size": 6,
+      "n_source_frames": 6
+    },
+    {
+      "clip_id": "sfddd_p061_c2_0000",
+      "driver": "p061",
+      "true_id": 2,
+      "true_name": "Phone Call Right",
+      "pred_id": 8,
+      "pred_name": "Hair and Makeup",
+      "prob_pred": 0.9999213218688965,
+      "group_size": 81,
+      "n_source_frames": 32
+    },
+    {
+      "clip_id": "sfddd_p081_c0_0064",
+      "driver": "p081",
+      "true_id": 0,
+      "true_name": "Safe Driving",
+      "pred_id": 9,
+      "pred_name": "Talking to Passenger",
+      "prob_pred": 0.9992061257362366,
+      "group_size": 100,
+      "n_source_frames": 32
+    },
+    {
+      "clip_id": "sfddd_p081_c2_0032",
+      "driver": "p081",
+      "true_id": 2,
+      "true_name": "Phone Call Right",
+      "pred_id": 8,
+      "pred_name": "Hair and Makeup",
+      "prob_pred": 0.9971175193786621,
+      "group_size": 96,
+      "n_source_frames": 32
+    },
+    {
+      "clip_id": "sfddd_p081_c2_0064",
+      "driver": "p081",
+      "true_id": 2,
+      "true_name": "Phone Call Right",
+      "pred_id": 8,
+      "pred_name": "Hair and Makeup",
+      "prob_pred": 0.9937456846237183,
+      "group_size": 96,
+      "n_source_frames": 32
+    },
+    {
+      "clip_id": "sfddd_p052_c5_0000",
+      "driver": "p052",
+      "true_id": 5,
+      "true_name": "Operating Radio",
+      "pred_id": 9,
+      "pred_name": "Talking to Passenger",
+      "prob_pred": 0.888697624206543,
+      "group_size": 72,
+      "n_source_frames": 32
+    }
+  ]
+}
