@@ -218,3 +218,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Raw datasets and training checkpoints (metrics and figures under result/ stay tracked)
+data/*
+!data/README.md
+checkpoints/
+*.pkl
+*.pth
+*.pt
+*.pyth
+

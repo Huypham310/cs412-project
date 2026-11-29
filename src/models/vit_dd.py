@@ -3,9 +3,11 @@ ViT-DD: Multi-Task Vision Transformer for Semi-Supervised Driver Distraction Det
 Reference: Ma & Wang, "ViT-DD: Multi-Task Vision Transformer for Semi-Supervised Driver Distraction Detection" (NeurIPS 2022 ML4AD Workshop).
 """
 
-from typing import NamedTuple, Optional, Tuple
+from typing import Dict, Mapping, NamedTuple, Optional, Tuple
+import math
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 class ViTOutput(NamedTuple):
@@ -292,6 +294,84 @@ class ViTDriverDistraction(nn.Module):
         """Unfreeze all model parameters for full end-to-end fine-tuning."""
         for param in self.parameters():
             param.requires_grad = True
+
+    @torch.no_grad()
+    def load_pretrained_state_dict(
+        self,
+        state_dict: Mapping[str, torch.Tensor],
+    ) -> Dict[str, int]:
+        """
+        Load weights from a standard ViT-B/16 state_dict (e.g., timm vit_base_patch16_224)
+        into the dual-modality ViT-DD backbone without altering requires_grad policy.
+        """
+        loaded = 0
+        skipped = 0
+
+        def _copy_param(dst: torch.Tensor, src_key: str) -> None:
+            nonlocal loaded, skipped
+            src = state_dict.get(src_key)
+            if src is not None and src.shape == dst.shape:
+                dst.copy_(src.to(device=dst.device, dtype=dst.dtype))
+                loaded += 1
+            else:
+                skipped += 1
+
+        # Class tokens initialized from pretrained ViT cls_token
+        cls_src = state_dict.get("cls_token")
+        if cls_src is not None and cls_src.shape == self.cls_token_distraction.shape:
+            self.cls_token_distraction.copy_(cls_src.to(self.cls_token_distraction.device, self.cls_token_distraction.dtype))
+            self.cls_token_emotion.copy_(cls_src.to(self.cls_token_emotion.device, self.cls_token_emotion.dtype))
+            loaded += 2
+        else:
+            skipped += 2
+
+        # Patch embeddings (shared 16x16 projection init for both driver and face streams)
+        _copy_param(self.driver_patch_embed.proj.weight, "patch_embed.proj.weight")
+        _copy_param(self.driver_patch_embed.proj.bias, "patch_embed.proj.bias")
+        _copy_param(self.face_patch_embed.proj.weight, "patch_embed.proj.weight")
+        _copy_param(self.face_patch_embed.proj.bias, "patch_embed.proj.bias")
+
+        # Positional embeddings: skip cls position (index 0) and interpolate 2D grid for face stream
+        pos_src = state_dict.get("pos_embed")
+        if pos_src is not None and pos_src.ndim == 3 and pos_src.shape[1] >= 2:
+            patch_pos = pos_src[:, 1:, :]
+            if patch_pos.shape == self.pos_embed_driver.shape:
+                self.pos_embed_driver.copy_(patch_pos.to(self.pos_embed_driver.device, self.pos_embed_driver.dtype))
+                loaded += 1
+            else:
+                skipped += 1
+
+            src_grid = int(round(math.sqrt(patch_pos.shape[1])))
+            dst_grid = int(round(math.sqrt(self.pos_embed_face.shape[1])))
+            if src_grid * src_grid == patch_pos.shape[1] and dst_grid * dst_grid == self.pos_embed_face.shape[1]:
+                grid = patch_pos.reshape(1, src_grid, src_grid, self.embed_dim).permute(0, 3, 1, 2)
+                resized = F.interpolate(grid, size=(dst_grid, dst_grid), mode="bicubic", align_corners=False)
+                face_pos = resized.permute(0, 2, 3, 1).reshape(1, dst_grid * dst_grid, self.embed_dim)
+                self.pos_embed_face.copy_(face_pos.to(self.pos_embed_face.device, self.pos_embed_face.dtype))
+                loaded += 1
+            else:
+                skipped += 1
+        else:
+            skipped += 2
+
+        # Transformer blocks and final LayerNorm
+        own_state = self.state_dict()
+        for key, dst_tensor in own_state.items():
+            if key.startswith("blocks.") or key.startswith("norm."):
+                _copy_param(dst_tensor, key)
+
+        return {"loaded": loaded, "skipped": skipped}
+
+    def load_pretrained_vit_b16(
+        self,
+        model_name: str = "vit_base_patch16_224",
+        pretrained: bool = True,
+    ) -> Dict[str, int]:
+        """Load ImageNet-pretrained ViT-B/16 weights via timm."""
+        import timm
+
+        backbone = timm.create_model(model_name, pretrained=pretrained)
+        return self.load_pretrained_state_dict(backbone.state_dict())
 
     def forward(
         self,
