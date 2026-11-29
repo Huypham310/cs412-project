@@ -83,6 +83,23 @@ Both architectures were profiled on identical hardware (**NVIDIA GeForce RTX 507
 | **Peak GPU VRAM** | 1.75 GB | 0.40 GB |
 | **Target Evaluation** | Continuous temporal action transitions | Fine-grained spatial posture & facial emotion |
 
+The table above is a synthetic dry-run. It is not the SFDDD score.
+
+## SFDDD driver-held-out results
+
+Same 18/8 driver split (`p052`, `p056`, `p061`, `p064`, `p066`, `p072`, `p075`, `p081` held out). No horizontal flip. AUCDD was not on disk.
+
+| Metric | SlowFast R50 (8x8) | ViT-DD |
+|---|---|---|
+| Test unit | 160 non-overlapping clips | 6,180 frames |
+| Top-1 | 93.12% clip, 95.00% recording vote | 66.91% |
+| Macro F1 | 93.13% clip, 95.06% vote | 66.98% |
+| GPU for the timing | RTX 5070 Ti Laptop | RTX 4060 Laptop |
+| Median GPU latency | 26.57 ms/clip | 9.63 ms/frame |
+| Write-up | `result/slowfast_final_summary.md` | `result/vit_dd_final_summary.md` on branch `an` |
+
+Clip accuracy and frame accuracy are different units. The report in `final_report/` keeps them separate.
+
 ---
 
 ## 🗃️ Datasets
