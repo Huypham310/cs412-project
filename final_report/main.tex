@@ -9,6 +9,9 @@
 \usepackage{booktabs}
 \usepackage{amsmath}
 \usepackage{amssymb}
+\usepackage{amsthm}
+\theoremstyle{definition}
+\newtheorem{proposition}{Proposition}
 \usepackage{multirow}
 \usepackage{xcolor}
 \definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
@@ -76,6 +79,20 @@ In the two-dimensional model, the same subset of drivers and the same ban on hor
 All held-out images with cabin images and face crops are tested in the two-dimensional model, which generates its own confusion matrix.
 The comparison in Section~\ref{sec:pending} keeps the distinction between two entities: 160 clips versus 6{,}180 frames.
 
+\subsection{Summary of experimental results}
+\label{sec:results-summary}
+Section~\ref{sec:exp} is the full evaluation. The headline numbers are as follows.
+SlowFast, fine-tuned for eight epochs from the Kinetics R50 8$\times$8 checkpoint, scores 93.12\% top-1 and 93.13\% macro F1 on 160 clips from the eight held-out drivers.
+A majority vote inside each driver--class recording scores 95.00\% top-1 on 80 recordings. The 95\% bootstrap interval is 90.00--98.75\%.
+One clip takes 26.57\,ms of GPU time on an RTX 5070 Ti.
+Eleven clips are wrong: four of them are a right-hand phone call read as hair and makeup, and two recordings shorter than 32 frames are read as safe driving.
+ViT-DD, with only the attention parameters fine-tuned from ImageNet on the same 18 drivers, scores 66.91\% top-1 and 66.98\% macro F1 on all 6{,}180 held-out frames. The 95\% interval is 65.81--68.04\%.
+One frame takes 9.63\,ms on an RTX 4060.
+MTCNN finds a face on 51.25\% of those frames. Accuracy is 64.92\% when a face is found and 69.00\% when it is not.
+The 93.12\% and the 66.91\% answer different questions. The first is a fraction of 32-frame clips, the second is a fraction of still frames, and the two times were measured on different GPUs.
+AUCDD was not on disk, so this paper reports no AUCDD number.
+The sampling ratios, the losses, and the decision rules behind these numbers are derived in Section~\ref{sec:theory}.
+
 \section{Problem Description and Methodology}
 \label{sec:method}
 
@@ -130,8 +147,11 @@ The loader checks for the directory and exits after printing an error message.
 \subsection{SlowFast R50, 8$\times$8}
 This SlowFast architecture consists of two branches for processing the same video clip \cite{feichtenhofer2019slowfast}.
 This model is implemented according to the Kinetics 8$\times$8 ResNet-50 (R50) architecture, in which the input clip consists of $T=32$ frames.
-The fast branch processes all 32 frames; the slow branch takes every $\alpha=4$-th frame, resulting in the selection of 8 frames.
-The fast branch has its channel capacity reduced by a factor of $\beta^{-1}=8$, because that pathway carries a lower computational load relative to its frame rate.
+The fast branch processes all 32 frames. The slow branch keeps every fourth frame and therefore sees 8 frames.
+The sampling ratio is~$\alpha=4$.
+The fast branch uses one eighth as many channels as the slow branch.
+That channel factor is~$\beta^{-1}=8$.
+Proposition~\ref{prop:pathways} shows why the fast branch can still be the cheaper of the two.
 Information from the fast pathway is transferred to the slow pathway using lateral connections.
 The classification head independently pools information along both pathways, then uses dropout with probability $p=0.5$ and applies a linear projection.
 
@@ -169,8 +189,8 @@ They do not contain motion, and Section~\ref{sec:errors} shows that the model tr
 We minimize cross-entropy over the 10-way logits.
 SlowFast uses softmax only at inference time, so the training target is the logit vector.
 The optimizer is AdamW.
-The learning rates for the backbone and the head are $10^{-4}$ and $10^{-3}$, with weight decay $10^{-4}$.
-A cosine schedule multiplies both rates by $\tfrac12(1+\cos(\pi e/E))$ at epoch $e$ of $E=8$.
+AdamW uses a backbone rate of~$10^{-4}$, a head rate of~$10^{-3}$, and weight decay of~$10^{-4}$.
+A cosine schedule, derived in Proposition~\ref{prop:cosine}, multiplies both rates at each of the eight epochs.
 Gradients are clipped to a global norm of 1, and training uses automatic mixed precision on one GPU.
 The seed is 412.
 The checkpoint used for the test predictions is the last epoch.
@@ -197,6 +217,156 @@ If the face detector returns nothing, the face tensor is set to zeros and the em
 The forward pass stays finite in that case, and the tests check it.
 The detector tries MTCNN and falls back to a frontal and a profile Haar cascade.
 The held-out fine-tune on the 18 training drivers is reported in Section~\ref{sec:pending}.
+
+\subsection{Theory}
+\label{sec:theory}
+The choices above are proved here. Each statement is the rule implemented in the training and evaluation code, and the proofs use only that rule together with the definitions of the ten labels.
+
+\begin{proposition}[disjoint drivers]
+\label{prop:split}
+Let \(D=\{d_1,\ldots,d_{26}\}\) be the labeled driver ids in lexicographic order, and set
+\[
+D_{\mathrm{tr}}=\{d_1,\ldots,d_{18}\},
+\qquad
+D_{\mathrm{te}}=\{d_{19},\ldots,d_{26}\}.
+\]
+Then no frame of a test driver enters a training clip, and the test frames are not an input to the order chosen in Section~\ref{sec:method}.
+\end{proposition}
+
+\begin{proof}
+The indices 1 through 18 and 19 through 26 partition 1 through 26, so
+\[
+D_{\mathrm{tr}}\cap D_{\mathrm{te}}=\emptyset,
+\qquad
+D_{\mathrm{tr}}\cup D_{\mathrm{te}}=D.
+\]
+A frame is placed in a training clip only when its driver lies in \(D_{\mathrm{tr}}\).
+A frame whose driver lies in \(D_{\mathrm{te}}\) is therefore absent from every training clip.
+The coherence score that selects CSV order is an average of successive-thumbnail differences over recordings whose driver is in \(D_{\mathrm{tr}}\).
+A test frame is not a term in that average, so it cannot change the minimizing order.
+\end{proof}
+
+\begin{proposition}[horizontal flip]
+\label{prop:flip}
+Let \(\rho\) reverse the horizontal axis of a cabin image, and define \(\sigma\) on the handed labels by
+\[
+\sigma(\mathrm{C1})=\mathrm{C3},\quad \sigma(\mathrm{C3})=\mathrm{C1},
+\]
+\[
+\sigma(\mathrm{C2})=\mathrm{C4},\quad \sigma(\mathrm{C4})=\mathrm{C2},
+\]
+with \(\sigma(c)=c\) on the other six labels. If \(y\) is the label of \(x\), the label of \(\rho(x)\) is \(\sigma(y)\). For a handed class, the pair \((\rho(x), y)\) has the wrong target.
+\end{proposition}
+
+\begin{proof}
+The labels C1 and C3 are texting with one hand or the other, and C2 and C4 are a phone at one ear or the other. Reflecting the image exchanges those two hands, which is the action of \(\sigma\) on the label.
+The map \(\sigma\) is an involution, since applying the same swap twice restores each label, and \(\sigma(c)\neq c\) on exactly the four handed labels.
+On a handed class the flipped image has a different label from \(y\). Training on that image with target \(y\) therefore uses the wrong class.
+Both training paths leave \(\rho\) disabled for every class, including the six classes that \(\sigma\) would have fixed, because the loader has one flip flag rather than a per-class flag.
+\end{proof}
+
+\begin{proposition}[clips]
+\label{prop:clips}
+Let a recording contain \(n\) frames and let each clip have length \(T=32\). Evaluation windows that start \(T\) frames apart are disjoint. If \(n<T\), a length-\(T\) clip built by sampling \(T\) indices into \(\{0,\ldots,n-1\}\) repeats at least one source frame. If every frame of a clip equals the same image \(x\), a temporal convolution of that clip reduces to a 2D convolution of \(x\).
+\end{proposition}
+
+\begin{proof}
+Evaluation uses stride \(T\) and adds no tail window, so successive starts differ by \(T\).
+Write \(W(s)\) for the indices in the window that starts at \(s\). The next window starts one full clip later, and
+\[
+\max W(s)=s+T-1<s+T=\min W(s+T),
+\]
+so the two windows are disjoint.
+If \(n<T\), a map from \(T\) output positions to \(n\) source indices cannot be injective. Some source index occurs at least twice, and those two positions of the clip are the same frame.
+Now suppose every frame of the clip is the same image \(x\). A temporal convolution with taps \(w_\tau\) is
+\[
+(w*x)_t=\sum_{\tau} w_\tau *_{\mathrm{sp}} x_{t+\tau}.
+\]
+Every shifted frame equals \(x\), so the right-hand side equals \(\big(\sum_{\tau} w_\tau\big)*_{\mathrm{sp}} x\) and does not depend on \(t\).
+The tensor passed to the next layer is constant in time as well. By induction, every later temporal convolution collapses in the same way, and the logit is a function of the single image \(x\).
+A repeated still therefore gives the 3D network no motion to use. This is the input, not a property of the Kinetics initialization, behind the short \texttt{p072} clips in Section~\ref{sec:errors}.
+\end{proof}
+
+\begin{proposition}[SlowFast pathways]
+\label{prop:pathways}
+On a clip of \(T=32\) frames the fast pathway keeps all \(T\) frames and the slow pathway keeps every \(\alpha\)-th frame, \(\alpha=4\), hence 8 frames. With the fast pathway using \(1/8\) as many channels as the slow pathway, a cost that scales with channels times frames assigns the fast pathway half the channel-frame work of the slow pathway.
+\end{proposition}
+
+\begin{proof}
+The slow indices \(0,\alpha,2\alpha,\ldots\) that lie in \(\{0,\ldots,T-1\}\) are \(T/\alpha\) many. Here \(T\) is divisible by \(\alpha\), so the count is \(32/4=8\).
+Let \(C_s\) be the slow channel width and set the fast width to one eighth of it, \(C_f=C_s/8\). Then
+\begin{equation}
+\frac{T C_f}{(T/\alpha) C_s}=\frac{\alpha}{8}=\frac{1}{2}.
+\label{eq:cost}
+\end{equation}
+The fast pathway sees four times as many frames and, under this proxy, does half as much channel-frame work. Equation~\eqref{eq:cost} is not the fvcore measurement. That measurement skips operators and is stated separately in Table~\ref{tab:overall}.
+\end{proof}
+
+\begin{proposition}[logits, softmax, and the two ViT heads]
+\label{prop:loss}
+For a logit vector \(z\) with 10 entries and a label \(y\), the training loss depends on the logits only through
+\begin{equation}
+\mathcal{L}(z,y)=-z_y+\log\sum_{k=0}^{9}\exp(z_k).
+\label{eq:ce}
+\end{equation}
+Top-1 on the logits and top-1 on the softmax select the same class. The emotion term in \eqref{eq:vitloss} does not appear in the gradient with respect to the distraction logits.
+\end{proposition}
+
+\begin{proof}
+Equation~\eqref{eq:ce} is the negative log-softmax, expanded in the logits.
+Differentiating in coordinate \(k\) gives
+\[
+\frac{\partial\mathcal{L}}{\partial z_k}=\mathrm{softmax}(z)_k-\mathbf{1}[k=y].
+\]
+The exponential is strictly increasing, so the largest logit and the largest softmax entry have the same index. The probabilities quoted on individual mistakes are the softmax. The training step passes logits into \eqref{eq:ce}.
+Patches of side 16 tile the 224 cabin image as a 14 by 14 grid, and they tile the 32 face crop as a 2 by 2 grid. With the two task tokens,
+\[
+14^{2}+2^{2}+2=196+4+2=202.
+\]
+Write \(z^{\mathrm{dist}}\) and \(z^{\mathrm{emo}}\) for the two heads. The emotion cross-entropy in \eqref{eq:vitloss} is a function of \(z^{\mathrm{emo}}\) and the emotion target, not of \(z^{\mathrm{dist}}\). Therefore
+\[
+\frac{\partial\mathcal{L}}{\partial z^{\mathrm{dist}}}
+=\frac{\partial\mathcal{L}_{\mathrm{CE}}(z^{\mathrm{dist}}, y^{\mathrm{dist}})}{\partial z^{\mathrm{dist}}}.
+\]
+Any effect of the emotion loss on the distraction decision goes through parameters that the two heads share, which in the attention-only recipe are the attention projections, and not through the distraction logits themselves.
+\end{proof}
+
+\begin{proposition}[cosine schedule]
+\label{prop:cosine}
+Let \(E=8\) and
+\[
+\gamma(e)=\tfrac12\big(1+\cos(\pi e/E)\big).
+\]
+Epoch \(e\) from 0 through \(E-1\) multiplies both AdamW rates by \(\gamma(e)\). The multiplier equals 1 on the first epoch, equals 0 at the unused index \(e=E\), and stays positive on the eight epochs that run.
+\end{proposition}
+
+\begin{proof}
+At epoch 0 the cosine equals 1, so the multiplier equals 1.
+The backbone rate then starts at~$10^{-4}$, and the head rate starts at~$10^{-3}$.
+At the unused index \(e=E\), cosine equals \(-1\) and the multiplier equals 0.
+The loop runs eight epochs, numbered 0 through 7. On each of them the angle passed to cosine has not yet reached a half turn, where cosine would be \(-1\). Cosine is still falling on that range, so the multiplier stays above 0.
+The multiplier reaches zero only at the unused index \(e=E\).
+\end{proof}
+
+\begin{proposition}[macro F1, the recording vote, and the bootstrap]
+\label{prop:metrics}
+Accuracy weights class \(c\) by its share of the test set. Macro F1 weights each of the ten classes by \(1/10\). A strict majority of correct clips inside one recording cannot be overturned by the vote. The intervals in Section~\ref{sec:results-summary} are percentile bootstraps of those recordings, or of the frames.
+\end{proposition}
+
+\begin{proof}
+Let \(n_c\) be the number of test examples of class \(c\), let \(N\) be their total, and let \(R_c\) be the recall. Accuracy is the support-weighted mean of those recalls,
+\[
+\sum_{c} (n_c/N)\, R_c.
+\]
+When precision and recall are not both zero, \(F_c\) is the usual harmonic combination \(2P_c R_c/(P_c+R_c)\). Otherwise \(F_c=0\). Macro F1 is the unweighted mean of these ten numbers.
+The weight is \(1/10\) for every class, including a class with 15 clips and a class with 18. On the SlowFast split those supports differ by at most three clips, and the two summaries agree to a tenth of a percent: 93.12\% accuracy and 93.13\% macro F1.
+For the vote, let one recording contain \(m\) clip predictions, let \(y\) be its true class, and let \(c_k\) be the number of clips predicted as class \(k\). The implemented rule takes the unique mode, and breaks a tie by the larger mean predicted probability and then by the smaller class id. If \(c_y>m/2\), the other votes together sum to less than \(c_y\):
+\[
+\sum_{k\neq y} c_k=m-c_y<m/2<c_y.
+\]
+Every rival count is therefore smaller than \(c_y\). The mode is unique and equals \(y\), and the tie-break is not consulted.
+SlowFast resamples the 80 recording-level correctness bits. ViT-DD resamples the 6{,}180 frame-level bits. In either case we draw 1000 samples with replacement, each of that same length, with seed 412. If \(\hat a^{(b)}\) is the mean of draw \(b\), the reported interval is the 2.5 and 97.5 percentiles of those \(B\) means. The construction uses the empirical distribution of the observed units. It does not replace that distribution by a normal approximation.
+\end{proof}
 
 \section{Experiments and Results}
 \label{sec:exp}
