@@ -53,7 +53,7 @@ A driver monitoring system should assign one of the labels to the person with en
 Randomly selected frames would not work because consecutive frames of the same driver are almost duplicates, and a model could memorize appearance features like a face and a shirt but not learn anything about the behavior.
 
 The task is formulated as a ten-class classification of the cabin view.
-The labels used in the codebase and this manuscript are as follows: C0 -- safe driving, C1 -- texting with the right hand, C2 -- phone call on the right, C3 -- texting with the left hand, C4 -- phone call on the left, C5 -- operating the radio, C6 -- drinking, C7 -- reaching behind, C8 -- hair and makeup, and C9 -- talking to a passenger.
+Table~\ref{tab:classes} is the label set used by the code and by this report.
 
 \subsection{Previous work}
 Before the introduction of ViT-DD, robust frame-level convolution networks were prevalent in this category.
